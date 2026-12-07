@@ -104,14 +104,27 @@ def test_existing_const_entries_rejected():
 def test_instrument_appends_assertion_to_ingress_apply():
     out = instrument(TEMPLATE, SSH_BLOCK, ["10.0.1.1"])
     ingress = out[out.index("control MyIngress"):out.index("control MyEgress")]
-    assert "assert((standard_metadata.egress_spec == 9w511) == nl2dp_exp_drop);" in ingress
+    assert "assert(nl2dp_exp_drop);" in ingress
     assert "(hdr.ipv4.srcAddr & 32w0xffffff00) == 32w0xa000200" in ingress
     assert "0.0.0.0" not in ingress and "dstAddr & " not in ingress   # /0 prefix skipped
 
 
+def test_instrument_appends_assertion_to_egress_apply():
+    out = instrument(TEMPLATE, SSH_BLOCK, ["10.0.1.1"])
+    egress = out[out.index("control MyEgress"):out.index("control MyComputeChecksum")]
+    assert "assert((standard_metadata.egress_spec == 9w511) == nl2dp_exp_drop);" in egress
+    ingress = out[out.index("control MyIngress"):out.index("control MyEgress")]
+    assert "if (standard_metadata.egress_spec == 9w511) { assert(nl2dp_exp_drop); }" in ingress
+
+
 @pytest.mark.parametrize("stmt", ["exit;", "return;"])
-def test_early_exit_in_ingress_rejected(stmt):
-    prog = TEMPLATE.replace("acl.apply();", f"acl.apply(); {stmt}")
+@pytest.mark.parametrize("anchor", ["acl.apply();", "control MyEgress(inout headers hdr,\n"
+                                    "                 inout metadata meta,\n"
+                                    "                 inout standard_metadata_t standard_metadata) {\n"
+                                    "    apply {"])
+def test_early_exit_rejected(stmt, anchor):
+    assert anchor in TEMPLATE
+    prog = TEMPLATE.replace(anchor, f"{anchor} {stmt}")
     with pytest.raises(VerifyInputError, match="not allowed"):
         instrument(prog, SSH_BLOCK, [])
 
@@ -219,4 +232,93 @@ DATASET = sorted((ROOT / "dataset" / "intents").glob("*.json")) + [
 def test_reference_entries_verify_for_every_dataset_intent(tmp_path, template_p4info, path):
     spec = load_intent(path)["spec_ref"]
     res = run_verify(tmp_path, spec, acl_entries(spec), p4info=template_p4info)
+    assert res.ok, res.error or res.counterexample
+
+
+# --- integration: program shapes an LLM might produce ------------------------------
+
+def rename(entries, f):
+    out = []
+    for e in entries:
+        e = {**e, "table": f(e["table"]), "action_name": f(e["action_name"])}
+        if "match" in e:
+            e["match"] = {f(k): v for k, v in e["match"].items()}
+        out.append(e)
+    return out
+
+
+@tools
+def test_other_control_and_parameter_names(tmp_path):
+    import re
+    prog = re.sub(r"\bhdr\b", "h", TEMPLATE).replace("MyIngress", "IngressImpl")
+    prog = re.sub(r"\bstandard_metadata\b", "sm", prog)
+    f = lambda s: s.replace("MyIngress", "IngressImpl").replace("hdr.", "h.")
+    res = verify(prog, rename(forwarding_entries() + acl_entries(SSH_BLOCK), f), SSH_BLOCK,
+                 compile_p4(prog, tmp_path / "c"), tmp_path / "v")
+    assert res.ok, res.error or res.counterexample
+
+
+@tools
+def test_acl_before_forwarding_is_caught(tmp_path):
+    # Forwarding after the ACL overwrites egress_spec, undoing the drop.
+    prog = TEMPLATE.replace("ipv4_lpm.apply();\n            acl.apply();",
+                            "acl.apply();\n            ipv4_lpm.apply();")
+    assert prog != TEMPLATE
+    cex = run_verify(tmp_path, SSH_BLOCK, acl_entries(SSH_BLOCK), program=prog).counterexample
+    assert (cex["expected"], cex["observed"]) == ("drop", "forward")
+    assert cex["violated_property"].startswith("P-DENY-1")
+
+
+def _acl_in_egress():
+    prog = TEMPLATE.replace(
+        "            acl.apply();   // drop here overrides the forwarding decision\n", "")
+    start = prog.index("    // One entry per spec rule")
+    table = prog[start:prog.index("    apply {", start)]
+    prog = prog.replace(table, "").replace("    action allow() { }\n", "")
+    egress = ("    action drop() { mark_to_drop(standard_metadata); }\n    action allow() { }\n"
+              + table + "    apply { if (hdr.ipv4.isValid()) { acl.apply(); } }")
+    head = "                 inout standard_metadata_t standard_metadata) {\n    apply { }"
+    assert head in prog
+    return prog.replace(head, head.replace("    apply { }", egress), 1)
+
+
+@tools
+def test_acl_in_egress_is_judged_correctly(tmp_path):
+    prog = _acl_in_egress()
+    p4info = compile_p4(prog, tmp_path / "c")
+    f = lambda s: s.replace("MyIngress.acl", "MyEgress.acl").replace(
+        "MyIngress.drop", "MyEgress.drop").replace("MyIngress.allow", "MyEgress.allow")
+    good = rename(acl_entries(SSH_BLOCK), f)
+    res = verify(prog, forwarding_entries() + good, SSH_BLOCK, p4info, tmp_path / "ok")
+    assert res.ok, res.error or res.counterexample
+    bad = [e for e in good if e.get("default_action") or e["match"].pop("hdr.ipv4.protocol")]
+    res = verify(prog, forwarding_entries() + bad, SSH_BLOCK, p4info, tmp_path / "bad")
+    assert res.counterexample["packet"]["proto"] == "udp"            # UDP 22 now dropped too
+    assert (res.counterexample["expected"], res.counterexample["observed"]) == ("forward", "drop")
+
+
+@tools
+@pytest.mark.parametrize("spec", [SSH_BLOCK, {"default_action": "allow", "rules": [
+    {"priority": 10, "action": "deny", "src_prefix": "0.0.0.0/0",
+     "dst_prefix": "0.0.0.0/0", "protocol": "any", "dst_port": 53}]}], ids=["tcp", "any"])
+def test_key_on_possibly_invalid_header_is_undefined_behaviour(tmp_path, spec):
+    # hdr.tcp.dstPort is undefined for UDP/ICMP packets. Must never pass, and
+    # P4Testgen's arbitrary values for it must not become fake counterexamples.
+    prog = TEMPLATE.replace("meta.l4_dport:     ternary;", "hdr.tcp.dstPort:   ternary;")
+    entries = rename(acl_entries(spec), lambda s: s.replace("meta.l4_dport", "hdr.tcp.dstPort"))
+    res = run_verify(tmp_path, spec, entries, program=prog)
+    assert not res.ok and res.counterexample is None
+    assert "MyIngress.acl" in res.error and "undefined" in res.error
+
+
+@tools
+def test_prefix_routes_and_catch_all_route(tmp_path, template_p4info):
+    routes = [{**e, "match": {"hdr.ipv4.dstAddr": [
+        e["match"]["hdr.ipv4.dstAddr"][0].rsplit(".", 1)[0] + ".0", 24]}}
+        for e in forwarding_entries()]
+    catch_all = {"table": "MyIngress.ipv4_lpm", "match": {"hdr.ipv4.dstAddr": ["0.0.0.0", 0]},
+                 "action_name": "MyIngress.drop"}
+    # Catch-all listed first: it must still lose to the /24 routes.
+    res = verify(TEMPLATE, [catch_all] + routes + acl_entries(SSH_BLOCK), SSH_BLOCK,
+                 template_p4info, tmp_path / "v")
     assert res.ok, res.error or res.counterexample

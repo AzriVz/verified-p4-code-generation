@@ -8,31 +8,40 @@ How it works:
   1. inject_entries: build a verification-only copy of the program where the
      entries to be installed are `const entries` (and runtime default actions
      are written into the table). P4Testgen then treats the tables as fixed.
-  2. instrument: append to the end of the ingress apply block an
-     `assert(dropped == spec_says_drop)`, generated from the spec. The
-     assertion only covers in-scope packets: IPv4 to a known host, with
-     protocol TCP/UDP (header present) or ICMP.
-  3. Run P4Testgen over all paths (--max-tests 0). It forks on the assert,
+  2. instrument: append assertions generated from the spec to the end of
+     the ingress and egress apply blocks. Ingress: a packet dropped there
+     must be one the spec drops. Egress: dropped == spec_says_drop. So drops
+     in either control are judged correctly. Only in-scope packets are
+     checked: IPv4 to a known host, with protocol TCP/UDP (header present)
+     or ICMP.
+  3. Run P4Testgen over all paths (--max-tests 0). It forks on each assert,
      so a test whose trace says "ASSERT: false condition" exists exactly when
      some in-scope packet violates the spec. Z3 solves for that packet.
   4. Decode that test's input packet and return it as a counterexample
      (nl2dp/schemas/counterexample.schema.json), named after the first
      property from property_gen it breaks.
+  5. If the decision on some path depends on an undefined value (e.g. a table
+     key reading hdr.tcp.dstPort of a UDP packet), P4Testgen abandons the
+     path or marks it "[Tainted ...]". Those paths are never counted as
+     verified or used as counterexamples; the result is an error explaining
+     the undefined behaviour.
 
 Requirements on the program (state them in the synthesis prompt):
   - v1model; headers reached as <hdr>.ipv4.{srcAddr,dstAddr,protocol},
-    <hdr>.tcp.dstPort, <hdr>.udp.dstPort, where <hdr> is the ingress
-    control's first parameter. IPv4 options are not parsed.
-  - The drop decision is made in ingress with mark_to_drop (egress_spec=511).
-  - No `exit` or `return` in the ingress control (they would skip the
-    assertion). Tables must not already declare `entries`.
+    <hdr>.tcp.dstPort, <hdr>.udp.dstPort, where <hdr> is the first parameter
+    of the ingress/egress controls. IPv4 options are not parsed.
+  - Drop with mark_to_drop (egress_spec = 511), in ingress or egress.
+  - No `exit` or `return` in the ingress or egress control (they would skip
+    the assertion). Tables must not already declare `entries`.
+  - Table keys must not read fields of headers that may be invalid.
 
 P4Testgen workaround: it crashes on `const entries` in lpm tables, so lpm
 keys of tables that receive entries become ternary in the verification copy,
 with entries ordered longest prefix first (same behaviour).
 
 Not covered: which port a forwarded packet leaves on (the functional test on
-BMv2 checks that), drops done in egress, non-IPv4 traffic.
+BMv2 checks that), header rewriting between ingress and egress (e.g. NAT),
+non-IPv4 traffic.
 """
 
 from __future__ import annotations
@@ -156,7 +165,8 @@ def _find_table(masked: str, name: str, lo: int, hi: int) -> tuple[int, int]:
     return t_open, _match_close(masked, t_open)
 
 
-def _ingress_name(masked: str) -> str:
+def _pipeline_names(masked: str) -> tuple[str, str]:
+    """(ingress, egress) control names from `V1Switch(...) main;`."""
     m = re.search(r"\bV1Switch\s*\((.*?)\)\s*main\s*;", masked, re.S)
     if not m:
         raise VerifyInputError("no `V1Switch(...) main;` found (v1model required)")
@@ -172,10 +182,10 @@ def _ingress_name(masked: str) -> str:
     args.append(cur)
     if len(args) != 6:
         raise VerifyInputError("V1Switch must have 6 arguments")
-    name = re.match(r"\s*(\w+)", args[2])
-    if not name:
-        raise VerifyInputError("can't read the ingress control from V1Switch(...)")
-    return name.group(1)
+    names = [re.match(r"\s*(\w+)", a) for a in (args[2], args[3])]
+    if not all(names):
+        raise VerifyInputError("can't read the ingress/egress controls from V1Switch(...)")
+    return names[0].group(1), names[1].group(1)
 
 
 # --- entries -> const entries ---------------------------------------------------
@@ -354,8 +364,13 @@ def _rule_condition(rule: dict, hdr: str) -> str:
     return " && ".join(parts) or "true"
 
 
-def spec_assertion(spec: dict, hosts: list[str], hdr: str, std: str) -> str:
+def spec_assertion(spec: dict, hosts: list[str], hdr: str, std: str, stage: str) -> str:
     """P4 statements asserting that the drop decision matches the spec.
+
+    stage "ingress": a packet dropped by the end of ingress must be one the
+    spec drops (it never reaches egress). stage "egress": at the end of
+    egress, dropped must equal what the spec says. Together they cover drops
+    made in either control.
 
     Mirrors property_gen.expected_outcome; tests check they agree."""
     rules = sorted(spec["rules"], key=lambda r: -r["priority"])  # stable for ties
@@ -368,8 +383,11 @@ def spec_assertion(spec: dict, hosts: list[str], hdr: str, std: str) -> str:
     dst = " || ".join(f"{hdr}.ipv4.dstAddr == {_lit(int(ipaddress.IPv4Address(h)), 32)}"
                       for h in hosts) or "true"
     default_drop = str(spec["default_action"] == "deny").lower()
+    dropped = f"{std}.egress_spec == 9w511"
+    check = (f"if ({dropped}) {{ assert(nl2dp_exp_drop); }}" if stage == "ingress"
+             else f"assert(({dropped}) == nl2dp_exp_drop);")
     return f"""
-        // ---- NL2DP verification instrumentation (generated) ----
+        // ---- NL2DP verification instrumentation, {stage} (generated) ----
         if ({hdr}.ipv4.isValid()) {{ if ({dst}) {{
             bool nl2dp_ok = true;
             bool nl2dp_l4 = false;
@@ -383,26 +401,25 @@ def spec_assertion(spec: dict, hosts: list[str], hdr: str, std: str) -> str:
             }}
             if (nl2dp_ok) {{
             bool nl2dp_exp_drop = {default_drop};
-{chain_text}            assert(({std}.egress_spec == 9w511) == nl2dp_exp_drop);
+{chain_text}            {check}
             }}
         }} }}
 """
 
 
-def instrument(program: str, spec: dict, hosts: list[str]) -> str:
-    """Append the spec assertion to the end of the ingress apply block."""
+def _instrument_control(program: str, control: str, stage: str, spec: dict,
+                        hosts: list[str]) -> str:
     masked = _mask_comments(program)
-    ingress = _ingress_name(masked)
-    params, c_open, c_close = _find_control(masked, ingress)
+    params, c_open, c_close = _find_control(masked, control)
     names = [re.findall(r"\w+", p)[-1] for p in params.split(",") if p.strip()]
     if len(names) != 3:
-        raise VerifyInputError(f"ingress control {ingress} must have 3 parameters")
+        raise VerifyInputError(f"{stage} control {control} must have 3 parameters")
     hdr, std = names[0], names[2]
 
     body = masked[c_open:c_close]
     for kw in ("exit", "return"):
         if re.search(rf"\b{kw}\b", body):
-            raise VerifyInputError(f"`{kw}` in ingress control {ingress} is not allowed: "
+            raise VerifyInputError(f"`{kw}` in {stage} control {control} is not allowed: "
                                    f"it would skip the verification check")
     apply_close = None
     for m in re.finditer(r"\bapply\s*\{", masked[c_open:c_close]):
@@ -411,9 +428,16 @@ def instrument(program: str, spec: dict, hosts: list[str]) -> str:
         if depth == 1:
             apply_close = _match_close(masked, c_open + m.end() - 1)
     if apply_close is None:
-        raise VerifyInputError(f"apply block of {ingress} not found")
-    code = spec_assertion(spec, hosts, hdr, std)
+        raise VerifyInputError(f"apply block of {control} not found")
+    code = spec_assertion(spec, hosts, hdr, std, stage)
     return program[:apply_close] + code + "    " + program[apply_close:]
+
+
+def instrument(program: str, spec: dict, hosts: list[str]) -> str:
+    """Append the spec assertions to the end of the ingress and egress apply blocks."""
+    ingress, egress = _pipeline_names(_mask_comments(program))
+    program = _instrument_control(program, ingress, "ingress", spec, hosts)
+    return _instrument_control(program, egress, "egress", spec, hosts)
 
 
 # --- P4Testgen output -------------------------------------------------------------
@@ -445,6 +469,7 @@ class _Test:
     packet_hex: str | None
     assert_reached: bool
     assert_failed: bool
+    tainted: bool          # a decision on this path used an undefined value
 
 
 def read_tests(outdir: Path) -> list[_Test]:
@@ -457,7 +482,8 @@ def read_tests(outdir: Path) -> list[_Test]:
         text = p.read_text()
         m = re.search(r"^packet\s+\d+\s+([0-9A-Fa-f ]+)$", text, re.M)
         tests.append(_Test(p, m.group(1) if m else None,
-                           "[ASSERT" in text, "[ASSERT: false condition]" in text))
+                           "[ASSERT" in text, "[ASSERT: false condition]" in text,
+                           "[Tainted" in text))
     return tests
 
 
@@ -513,7 +539,7 @@ def verify(program: str, entries: list[dict], spec: dict, p4info: str | Path,
 
     props = generate_properties(spec)
     for t in tests:
-        if not t.assert_failed:
+        if not t.assert_failed or t.tainted:
             continue
         pkt = decode_packet(t.packet_hex or "")
         if pkt is None:
@@ -534,4 +560,37 @@ def verify(program: str, entries: list[dict], spec: dict, p4info: str | Path,
         }
         validate_counterexample(cex)
         return VerifyResult(False, cex, time.monotonic() - t0, n_tests=len(tests))
+
+    incomplete = _incomplete_paths(r.stdout + r.stderr, sum(t.tainted for t in tests))
+    if incomplete:
+        return fail(incomplete, len(tests))
     return VerifyResult(True, None, time.monotonic() - t0, n_tests=len(tests))
+
+
+def _incomplete_paths(log: str, tainted_tests: int) -> str:
+    """Explain paths whose outcome is undefined, or "" if every path was checked.
+
+    When a decision depends on an undefined value, typically a field of a
+    header that is not valid for that packet (e.g. hdr.tcp.dstPort of a UDP
+    packet used as a table key), P4Testgen either abandons the path (no test
+    file is written) or marks it "[Tainted ...]" and picks arbitrary values,
+    which can produce fake violations. Neither may count as verified, and
+    neither is used as a counterexample.
+    """
+    aborted = len(re.findall(r"Aborting Test", log))
+    unimplemented = len(re.findall(r"Path encountered unimplemented feature", log))
+    n = max(aborted, unimplemented) + tainted_tests
+    if not n:
+        return ""
+    tables = sorted(set(re.findall(r"Key \S+ of table (\S+) is tainted", log)))
+    if tables:
+        return (f"{n} path(s) could not be checked: the key of table {', '.join(tables)} "
+                f"reads a field of a header that is not valid for some packets (for example "
+                f"hdr.tcp.dstPort of a UDP or ICMP packet). That value is undefined, so the "
+                f"drop decision is undefined. Copy such fields into metadata in the parser, "
+                f"or apply the table only when the header is valid.")
+    reasons = sorted({l.strip() for l in log.splitlines()
+                      if "Aborting Test" in l or "Unimplemented compiler support" in l})
+    return (f"{n} path(s) could not be checked: the program's decision depends on undefined "
+            f"values (e.g. fields of headers that are not valid). P4Testgen said:\n"
+            + "\n".join(reasons[:5]))
