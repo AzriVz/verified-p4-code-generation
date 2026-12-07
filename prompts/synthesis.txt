@@ -1,0 +1,5 @@
+# TODO (Member 2): Synthesis Agent prompt.
+# Include: the spec, templates/base_acl.p4 as an example, and the mandatory rules
+# (P4-16, v1model, Ethernet/IPv4/TCP/UDP parser, one ACL table, ternary/lpm + priority).
+# Output wrapped in <p4>...</p4> and <entries>...</entries>.
+# Placeholders: {spec}, {template}

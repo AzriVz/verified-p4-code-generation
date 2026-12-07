@@ -1,0 +1,4 @@
+# TODO (Member 2): repair prompt.
+# Receives the previous program + entries and EITHER a compiler error OR a
+# counterexample (nl2dp/schemas/counterexample.schema.json).
+# Placeholders: {spec}, {program}, {entries}, {feedback}

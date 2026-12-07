@@ -1,0 +1,3 @@
+# TODO (Member 2): Spec Agent prompt.
+# Must ask for JSON only, matching nl2dp/schemas/spec.schema.json.
+# Placeholder: {intent}

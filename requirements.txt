@@ -1,0 +1,16 @@
+# Use Python 3.10-3.12 (see .python-version); some of these have no 3.14 wheels yet.
+scapy              # build and send test packets
+grpcio             # used by P4Runtime
+protobuf
+p4runtime          # P4Runtime message definitions (used by testbed/p4runtime_lib)
+z3-solver
+jsonschema         # validate spec / dataset / counterexample JSON
+pyyaml             # read config.yaml
+pandas             # process experiment results
+matplotlib         # charts for the report
+python-dotenv      # load the API key from .env (never commit .env)
+
+# LLM SDK: uncomment the one the team picks (same model for K1/K2/K3)
+# openai
+# anthropic
+# google-genai

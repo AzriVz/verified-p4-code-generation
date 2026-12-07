@@ -1,0 +1,31 @@
+llm:
+  provider: ""          # openai | anthropic | google — team decision
+  model: ""             # SAME model for K1, K2 and K3
+  temperature: 0.2
+  max_output_tokens: 4096
+
+orchestrator:
+  max_iter: 5
+  default_mode: K3      # K1 | K2 | K3
+  spec_max_retries: 2   # Spec Agent re-asks on invalid JSON
+  confirm_spec: false   # operator y/n confirmation; keep false during experiments
+
+experiment:
+  runs_per_intent: 3
+  use_spec_ref: true    # feed dataset spec_ref to Property Generator
+  results_csv: experiments/results.csv
+
+compile:
+  compiler: p4c-bm2-ss
+  arch: v1model
+  max_error_chars: 2000 # truncate stderr before sending back to the LLM
+
+verify:
+  tool: p4testgen       # p4testgen | gauntlet | z3-entries
+  timeout_s: 120
+
+testbed:
+  topology: testbed/topology.json
+  grpc_addr: 127.0.0.1:50051
+  device_id: 0
+  sniff_timeout_s: 2

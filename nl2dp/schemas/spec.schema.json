@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "spec.schema.json",
+  "title": "ACL spec (Spec Agent output, Property Generator input)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["default_action", "rules"],
+  "properties": {
+    "default_action": { "enum": ["allow", "deny"] },
+    "rules": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["priority", "action", "src_prefix", "dst_prefix", "protocol", "dst_port"],
+        "properties": {
+          "priority": { "type": "integer", "minimum": 0, "description": "Higher wins." },
+          "action": { "enum": ["allow", "deny"] },
+          "src_prefix": { "$ref": "#/$defs/ipv4_prefix" },
+          "dst_prefix": { "$ref": "#/$defs/ipv4_prefix" },
+          "protocol": { "enum": ["tcp", "udp", "any"] },
+          "dst_port": {
+            "type": ["integer", "null"],
+            "minimum": 0,
+            "maximum": 65535,
+            "description": "null = all ports."
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "ipv4_prefix": {
+      "type": "string",
+      "pattern": "^(\\d{1,3}\\.){3}\\d{1,3}/\\d{1,2}$"
+    }
+  }
+}

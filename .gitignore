@@ -1,0 +1,22 @@
+# Secrets
+.env
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+.ipynb_checkpoints/
+
+# Build output from p4c / runs
+build/
+*.p4info.txt
+*.json.bak
+experiments/logs/
+experiments/runs/
+
+# Mininet / BMv2 runtime files
+*.pcap
+*.log
+testbed/logs/
+testbed/pcaps/
