@@ -14,3 +14,6 @@ python-dotenv      # load the API key from .env (never commit .env)
 # openai
 # anthropic
 # google-genai
+
+# Dev
+pytest
