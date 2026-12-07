@@ -33,6 +33,24 @@ source .venv/bin/activate && uv pip install -r requirements.txt
 cp .env.example .env
 ```
 
+## P4 tools
+
+p4c and P4Testgen run from the `p4lang/p4c` Docker image when they are not
+installed natively (`tools:` in `config.yaml`). Start Docker, then:
+
+```bash
+docker pull p4lang/p4c:latest
+```
+
+## Tests
+
+Integration tests (real p4c + P4Testgen) are skipped when neither Docker nor
+`p4testgen` is available.
+
+```bash
+.venv/bin/python -m pytest -q tests
+```
+
 ## Check the data contracts
 
 ```bash

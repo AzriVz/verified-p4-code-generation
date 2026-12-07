@@ -1,0 +1,37 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "entries.schema.json",
+  "title": "Table entries to install, in the p4lang/tutorials p4runtime_lib format. Produced by the Synthesis Agent (ACL) plus the testbed (forwarding); read by the Verification Gate and deploy.py.",
+  "type": "array",
+  "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["table", "action_name"],
+    "properties": {
+      "table": { "type": "string", "description": "Full P4Info name, e.g. MyIngress.acl" },
+      "default_action": { "type": "boolean", "description": "true = set the table's default action instead of adding an entry" },
+      "match": {
+        "type": "object",
+        "description": "Key field (P4Info name, e.g. hdr.ipv4.srcAddr) -> value. exact/optional: value; lpm: [value, prefix_len]; ternary: [value, mask]; range: [lo, hi]. Omitted ternary/lpm/range/optional fields are wildcards.",
+        "additionalProperties": {
+          "oneOf": [
+            { "$ref": "#/$defs/value" },
+            { "type": "array", "minItems": 2, "maxItems": 2, "items": { "$ref": "#/$defs/value" } }
+          ]
+        }
+      },
+      "action_name": { "type": "string", "description": "Full P4Info name, e.g. MyIngress.drop" },
+      "action_params": { "type": "object", "additionalProperties": { "$ref": "#/$defs/value" } },
+      "priority": { "type": "integer", "minimum": 1, "description": "Required for ternary/range/optional tables. Higher wins." }
+    }
+  },
+  "$defs": {
+    "value": {
+      "description": "Integer, IPv4 (10.0.2.0), MAC (08:00:00:00:01:01) or hex (0x0a000200).",
+      "oneOf": [
+        { "type": "integer", "minimum": 0 },
+        { "type": "string", "pattern": "^((\\d{1,3}\\.){3}\\d{1,3}|([0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}|0x[0-9a-fA-F]+)$" }
+      ]
+    }
+  }
+}

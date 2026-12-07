@@ -6,8 +6,8 @@
         ok, err = compile(prog)
         if not ok: feedback = err; continue
         if mode == K2: break
-        ok, cex = verify(prog, entries, properties)
-        if not ok: feedback = cex; continue
+        res = verify_gate.verify(prog, fwd_entries + entries, spec, p4info_json, workdir)
+        if not res.ok: feedback = res.counterexample or res.error; continue
         break
     deploy + run_tests (all modes)
     append one row to results.csv

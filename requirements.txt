@@ -1,7 +1,7 @@
 # Use Python 3.10-3.12 (see .python-version); some of these have no 3.14 wheels yet.
 scapy              # build and send test packets
 grpcio             # used by P4Runtime
-protobuf
+protobuf>=3.20,<4  # p4runtime 1.6.0 ships old generated code; newer protobuf fails to import it
 p4runtime          # P4Runtime message definitions (used by testbed/p4runtime_lib)
 z3-solver
 jsonschema         # validate spec / dataset / counterexample JSON

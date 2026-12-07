@@ -23,6 +23,13 @@ compile:
 verify:
   tool: p4testgen       # p4testgen | gauntlet | z3-entries
   timeout_s: 120
+  # Destinations checked by the verifier = host IPs in this topology. Packets
+  # to other addresses have no route, so the spec's "allow" can't apply to them.
+  hosts_from: testbed/topology.json
+
+tools:
+  mode: auto            # auto (native if on PATH, else Docker) | native | docker
+  docker_image: p4lang/p4c:latest
 
 testbed:
   topology: testbed/topology.json

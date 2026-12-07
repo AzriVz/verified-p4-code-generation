@@ -3,3 +3,11 @@
 # (P4-16, v1model, Ethernet/IPv4/TCP/UDP parser, one ACL table, ternary/lpm + priority).
 # Output wrapped in <p4>...</p4> and <entries>...</entries>.
 # Placeholders: {spec}, {template}
+#
+# Required so the Verification Gate can check the program (state these in the prompt):
+# - Header instances named as in the template: hdr.ipv4.{srcAddr,dstAddr,protocol},
+#   hdr.tcp.dstPort, hdr.udp.dstPort. Parser: Ethernet -> IPv4 (no options) -> TCP|UDP.
+# - Drop with mark_to_drop() in ingress. No `exit` or `return` in the ingress control.
+# - No `entries`/`const entries` in tables; all entries go in <entries>.
+# - <entries> is a JSON list in p4runtime_lib format (nl2dp/schemas/entries.schema.json):
+#   full names (MyIngress.acl, MyIngress.drop), ternary = [value, mask], priority >= 1.

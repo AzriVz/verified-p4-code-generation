@@ -87,6 +87,15 @@ def validate_counterexample(cex: dict) -> dict:
     return cex
 
 
+def validate_entries(entries: list) -> list:
+    """Validate a table-entries list (p4runtime_lib format)."""
+    _check("entries", entries)
+    for i, e in enumerate(entries):
+        if e.get("default_action") and e.get("match"):
+            raise ContractError(f"{i}: a default_action entry cannot have a match")
+    return entries
+
+
 def load_intent(path: str | Path) -> dict:
     return validate_intent(json.loads(Path(path).read_text()))
 
