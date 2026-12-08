@@ -1,15 +1,40 @@
-# TODO (Member 2): Synthesis Agent prompt.
-# Include: the spec, templates/base_acl.p4 as an example, and the mandatory rules
-# (P4-16, v1model, Ethernet/IPv4/TCP/UDP parser, one ACL table, ternary/lpm + priority).
-# Output wrapped in <p4>...</p4> and <entries>...</entries>.
-# Placeholders: {spec}, {template}
-#
-# Required so the Verification Gate can check the program (state these in the prompt):
-# - Header instances named as in the template: hdr.ipv4.{srcAddr,dstAddr,protocol},
-#   hdr.tcp.dstPort, hdr.udp.dstPort. Parser: Ethernet -> IPv4 (no options) -> TCP|UDP.
-# - Drop with mark_to_drop(). No `exit` or `return` in the ingress/egress controls.
-# - Table keys must not read fields of headers that may be invalid (e.g. hdr.tcp.dstPort
-#   for UDP/ICMP packets): copy ports into metadata in the parser, as the template does.
-# - No `entries`/`const entries` in tables; all entries go in <entries>.
-# - <entries> is a JSON list in p4runtime_lib format (nl2dp/schemas/entries.schema.json):
-#   full names (MyIngress.acl, MyIngress.drop), ternary = [value, mask], priority >= 1.
+Generate a complete P4-16 program and its P4Runtime table entries for the ACL spec.
+Use the reference program below as the required structural template. Preserve its
+header and metadata names, parser behavior, forwarding table, and v1model pipeline.
+
+ACL spec:
+{spec}
+
+Reference P4 program:
+{template}
+
+Requirements:
+- Return exactly one <p4>...</p4> block and one <entries>...</entries> block.
+  Put the complete P4 source inside the first block and a JSON array inside the
+  second. Do not emit prose outside these blocks.
+- Implement one ACL table with ternary or LPM matching and priority. Its entries
+  must implement every rule in the spec, and its default action must implement
+  default_action. The spec's higher numeric priority must win. Use P4Runtime
+  priority spec.priority + 1 (P4Runtime requires priority >= 1).
+- Use the names MyIngress.acl, MyIngress.drop, MyIngress.allow,
+  MyIngress.ipv4_lpm, and MyIngress.ipv4_forward so entries match the P4Info.
+- Output table entries in p4runtime_lib JSON format:
+  {"table":"MyIngress.acl","match":{...},"priority":101,
+   "action_name":"MyIngress.drop"}
+  and a default action entry:
+  {"table":"MyIngress.acl","default_action":true,
+   "action_name":"MyIngress.allow"}
+  Use full P4Info names. For ternary matches encode [value, mask]. Encode IPv4
+  prefixes with the correct network address and netmask. Use protocol values 6
+  for TCP and 17 for UDP. A port match uses meta.l4_dport with mask 65535.
+- Do not put entries or const entries into the P4 table declarations.
+- Keep header names hdr.ipv4.{srcAddr,dstAddr,protocol}, hdr.tcp.dstPort, and
+  hdr.udp.dstPort. Parse Ethernet -> IPv4 (no options) -> TCP or UDP.
+- Copy TCP/UDP destination ports into metadata in the parser, defaulting the
+  metadata port to zero. ACL table keys must use that metadata field, never an
+  invalid TCP/UDP header field.
+- Only apply IPv4 ACL logic to valid IPv4 headers. Drop with mark_to_drop().
+  Do not use exit or return in ingress or egress controls.
+- The default ACL action is allow or drop as specified; it must not be replaced
+  with NoAction.
+- Produce valid P4-16 for p4c-bm2-ss --arch v1model.

@@ -41,16 +41,29 @@ def run_tool(tool: str, args: list[str], workdir: Path, timeout_s: float | None 
     """Run `tool args...` with workdir as the current directory."""
     workdir = Path(workdir).resolve()
     cmd = [tool, *args]
-    if timeout_s:
-        # Kill inside the container too, so a timed-out run doesn't linger.
-        cmd = ["timeout", "--kill-after=5", str(int(timeout_s)), *cmd]
+    if timeout_s is not None and timeout_s <= 0:
+        raise ValueError("timeout_s must be greater than zero.")
     if _use_docker(tool):
         image = load_config().get("tools", {}).get("docker_image", "p4lang/p4c:latest")
-        cmd = ["docker", "run", "--rm", "-u", f"{os.getuid()}:{os.getgid()}",
-               "-v", f"{workdir}:/work", "-w", "/work", image, *cmd]
+        docker_args = ["docker", "run", "--rm"]
+        if os.name != "nt":
+            docker_args.extend(["-u", f"{os.getuid()}:{os.getgid()}"])
+        cmd = [
+            *docker_args,
+            "-v", f"{workdir}:/work",
+            "-w", "/work",
+            image,
+            *cmd,
+        ]
     try:
         p = subprocess.run(cmd, cwd=workdir, capture_output=True, text=True,
-                           timeout=(timeout_s + 30) if timeout_s else None)
+                           timeout=timeout_s)
     except subprocess.TimeoutExpired as e:
-        return ToolResult(124, e.stdout or "", e.stderr or "", timed_out=True)
+        stdout = e.stdout or ""
+        stderr = e.stderr or ""
+        if isinstance(stdout, bytes):
+            stdout = stdout.decode(errors="replace")
+        if isinstance(stderr, bytes):
+            stderr = stderr.decode(errors="replace")
+        return ToolResult(124, stdout, stderr, timed_out=True)
     return ToolResult(p.returncode, p.stdout, p.stderr, timed_out=p.returncode == 124)

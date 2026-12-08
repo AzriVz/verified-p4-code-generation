@@ -1,3 +1,31 @@
-# TODO (Member 2): Spec Agent prompt.
-# Must ask for JSON only, matching nl2dp/schemas/spec.schema.json.
-# Placeholder: {intent}
+Convert the user's network access-control request into one ACL spec.
+
+Return ONLY a JSON object matching this shape, with no Markdown or explanation:
+{
+  "default_action": "allow",
+  "rules": [
+    {
+      "priority": 100,
+      "action": "deny",
+      "src_prefix": "10.0.2.0/24",
+      "dst_prefix": "0.0.0.0/0",
+      "protocol": "tcp",
+      "dst_port": 22
+    }
+  ]
+}
+
+Requirements:
+- The only top-level fields are "default_action" and "rules".
+- "default_action" and each rule's "action" are "allow" or "deny".
+- Each rule has exactly: priority, action, src_prefix, dst_prefix, protocol,
+  dst_port.
+- Prefixes are strict IPv4 network prefixes (for example 10.0.2.0/24).
+- "protocol" is "tcp", "udp", or "any".
+- "dst_port" is an integer from 0 to 65535, or null when no port is specified.
+- Use unique priorities for rules that may overlap; higher numbers win.
+- Do not add assumptions or rules unsupported by the intent. Use the narrowest
+  faithful interpretation, and use default_action for traffic not described.
+
+Intent:
+{intent}

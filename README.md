@@ -57,8 +57,32 @@ Integration tests (real p4c + P4Testgen) are skipped when neither Docker nor
 python -m nl2dp.contracts dataset/example_intent.json dataset/intents/*.json
 ```
 
-## Run (once components exist)
+## Configure the LLM
+
+The default provider is Ollama with `qwen2.5-coder:14b`. Start Ollama and pull
+the configured model:
+
+```powershell
+ollama pull qwen2.5-coder:14b
+```
+
+For a local Ollama server, copy `.env.example` to `.env` and leave
+`LLM_BASE_URL` empty. For a shared server, set `LLM_BASE_URL` to the HTTPS URL
+from `tailscale serve status`, ending in `/v1`, for example
+`https://my-pc.example.ts.net/v1`. Ollama does not need a real API key;
+`LLM_API_KEY=ollama` is the OpenAI SDK placeholder. Keep the same model,
+temperature, and output-token limit for K1, K2, and K3.
+
+To use OpenAI instead, set `llm.provider: openai` in `config.yaml` and provide
+`LLM_API_KEY` in `.env`.
+
+## Run
+
+Once the Member 3 deploy and functional-test components are implemented:
 
 ```bash
 python -m nl2dp.orchestrator --mode K3 dataset/intents/D01.json
 ```
+
+Use `--skip-deploy` to run generation, compilation, and verification without
+the BMv2 testbed.
