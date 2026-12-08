@@ -35,6 +35,7 @@ tools:
 
 testbed:
   topology: testbed/topology.json
+  switch_bin: simple_switch_grpc
   grpc_addr: 127.0.0.1:50051
   device_id: 0
-  sniff_timeout_s: 2
+  sniff_timeout_s: 2    # wait this long after sending; a packet not seen by then = dropped
