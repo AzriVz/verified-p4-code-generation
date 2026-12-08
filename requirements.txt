@@ -10,8 +10,8 @@ pandas             # process experiment results
 matplotlib         # charts for the report
 python-dotenv      # load the API key from .env (never commit .env)
 
-# LLM SDK: uncomment the one the team picks (same model for K1/K2/K3)
-# openai
+# OpenAI-compatible SDK used for OpenAI and local Ollama endpoints
+openai
 # anthropic
 # google-genai
 

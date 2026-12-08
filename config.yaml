@@ -1,6 +1,7 @@
 llm:
-  provider: ""          # openai | anthropic | google — team decision
-  model: ""             # SAME model for K1, K2 and K3
+  provider: ollama      # ollama | openai
+  base_url: ""          # Optional; LLM_BASE_URL in .env takes precedence
+  model: qwen2.5-coder:14b # SAME model for K1, K2 and K3
   temperature: 0.2
   max_output_tokens: 4096
 
@@ -18,6 +19,7 @@ experiment:
 compile:
   compiler: p4c-bm2-ss
   arch: v1model
+  timeout_s: 120
   max_error_chars: 2000 # truncate stderr before sending back to the LLM
 
 verify:
