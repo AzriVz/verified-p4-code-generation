@@ -7,7 +7,9 @@ exists.
 How it works:
   1. inject_entries: build a verification-only copy of the program where the
      entries to be installed are `const entries` (and runtime default actions
-     are written into the table). P4Testgen then treats the tables as fixed.
+     are written into the table). Tables that get no entries get an empty
+     `const entries = { }`. P4Testgen then treats every table as fixed instead
+     of inventing entries of its own.
   2. instrument: append assertions generated from the spec to the end of
      the ingress and egress apply blocks. Ingress: a packet dropped there
      must be one the spec drops. Egress: dropped == spec_says_drop. So drops
@@ -304,21 +306,37 @@ def inject_entries(program: str, p4info: dict, entries: list[dict]) -> str:
         validate_entries(entries)
     except ContractError as e:
         raise VerifyInputError(str(e)) from None
-    by_table: dict[str, list[tuple[int, dict]]] = {}
+    # Every table in the program, not only those that receive entries: a table
+    # without const entries is "control-plane programmable" to P4Testgen, which
+    # then invents entries for it (e.g. a drop entry in an ACL that only got a
+    # default action) and reports violations that can't happen on the switch.
+    by_table: dict[str, list[tuple[int, dict]]] = {t: [] for t in p4info["tables"]}
     for i, e in enumerate(entries):
         if e["table"] not in p4info["tables"]:
             raise VerifyInputError(f"entry {i}: unknown table {e['table']!r}")
-        by_table.setdefault(e["table"], []).append((i, e))
+        by_table[e["table"]].append((i, e))
 
     masked = _mask_comments(program)
     edits = []
     for table, items in by_table.items():
         ctrl, _, local = table.rpartition(".")
-        lo, hi = (0, len(masked)) if not ctrl else _find_control(masked, ctrl)[1:]
-        t_open, t_close = _find_table(masked, local, lo, hi)
+        try:
+            lo, hi = (0, len(masked)) if not ctrl else _find_control(masked, ctrl)[1:]
+            t_open, t_close = _find_table(masked, local, lo, hi)
+        except VerifyInputError:
+            if not items:   # e.g. renamed with @name: can't be located, and nothing to install
+                continue
+            raise
         mbody = masked[t_open + 1:t_close]
         body = program[t_open + 1:t_close]
-        if re.search(r"\bentries\s*=", mbody):
+        km = re.search(r"\bkey\s*=\s*\{", mbody)
+        has_entries = re.search(r"\bentries\s*=", mbody)
+        if not items:
+            # Nothing installed: on the switch only the default action runs.
+            # Keyless tables and tables with their own entries are fixed already.
+            if has_entries or km is None or not mbody[km.end():_match_close(mbody, km.end() - 1)].strip():
+                continue
+        elif has_entries:
             raise VerifyInputError(f"table {table} already declares entries, so runtime "
                                    f"entries can't be installed; remove them from the program")
 
@@ -326,7 +344,6 @@ def inject_entries(program: str, p4info: dict, entries: list[dict]) -> str:
         normal = [(i, e) for i, e in items if not e.get("default_action")]
         body_edits = []  # (start, end, text) relative to body
 
-        km = re.search(r"\bkey\s*=\s*\{", mbody)
         if km:
             k_close = _match_close(mbody, km.end() - 1)
             for lm in re.finditer(r"\blpm\b", mbody[km.end():k_close]):
@@ -346,6 +363,8 @@ def inject_entries(program: str, p4info: dict, entries: list[dict]) -> str:
             rows = "\n".join(f"            {r}" for r in _const_entries(p4info, table, normal))
             body_edits.append((len(body), len(body),
                                f"    const entries = {{\n{rows}\n        }}\n    "))
+        else:   # no entries installed: an empty const list keeps P4Testgen from inventing some
+            body_edits.append((len(body), len(body), "    const entries = { }\n    "))
 
         for s, e_, text in sorted(body_edits, key=lambda x: x[0], reverse=True):
             body = body[:s] + text + body[e_:]
