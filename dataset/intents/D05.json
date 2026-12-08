@@ -1,0 +1,19 @@
+{
+  "id": "D05",
+  "level": "dasar",
+  "intent": "Blokir semua lalu lintas yang berasal dari host 10.0.4.7, apa pun protokol dan tujuannya.",
+  "spec_ref": {
+    "default_action": "allow",
+    "rules": [
+      { "priority": 100, "action": "deny", "src_prefix": "10.0.4.7/32", "dst_prefix": "0.0.0.0/0", "protocol": "any", "dst_port": null }
+    ]
+  },
+  "tests": [
+    { "src": "10.0.4.7", "dst": "10.0.1.1", "proto": "tcp",  "dport": 80,   "expect": "drop" },
+    { "src": "10.0.4.7", "dst": "10.0.2.1", "proto": "udp",  "dport": 53,   "expect": "drop" },
+    { "src": "10.0.4.7", "dst": "10.0.3.1", "proto": "icmp", "dport": null, "expect": "drop" },
+    { "src": "10.0.4.8", "dst": "10.0.1.1", "proto": "tcp",  "dport": 80,   "expect": "forward" },
+    { "src": "10.0.4.6", "dst": "10.0.1.1", "proto": "icmp", "dport": null, "expect": "forward" },
+    { "src": "10.0.3.7", "dst": "10.0.1.1", "proto": "tcp",  "dport": 80,   "expect": "forward" }
+  ]
+}
