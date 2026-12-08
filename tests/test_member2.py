@@ -110,6 +110,7 @@ def test_ollama_client_uses_tailscale_base_url_without_a_real_key(monkeypatch):
     )
     monkeypatch.setenv("LLM_BASE_URL", "https://my-pc.example.ts.net/v1")
     monkeypatch.delenv("LLM_API_KEY", raising=False)
+    monkeypatch.delenv("LLM_HOST_HEADER", raising=False)
 
     llm._new_client()
 

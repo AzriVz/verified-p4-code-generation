@@ -78,3 +78,21 @@ sudo .venv/bin/python -m testbed.network down
 ```
 
 Switch logs go to `experiments/logs/testbed/` (`s1.log`, `s1.stdout.log`).
+
+
+## WSL2 instead of a separate Linux machine (untested as root)
+
+The testbed uses network namespaces and veth pairs, not Mininet, and the WSL2
+kernel has both. What WSL2 usually lacks is a BMv2 package, so take the switch
+from the p4lang/p4c Docker image instead. Running it in a container doesn't
+work: Docker Desktop's network namespace is separate from WSL's.
+
+```bash
+testbed/wsl/setup_bmv2.sh
+sudo ln -sf "$PWD/testbed/wsl/simple_switch_grpc" /usr/local/bin/simple_switch_grpc
+```
+
+`setup_bmv2.sh` copies `simple_switch_grpc` and the libraries it was built
+with into `build/bmv2/`; the wrapper runs it with those libraries. Then check
+the testbed as above (`test_end_to_end_*` must pass). Keep Docker Desktop
+running: p4c and P4Testgen still come from Docker.

@@ -1,0 +1,24 @@
+{
+  "id": "M01",
+  "level": "menengah",
+  "intent": "Subnet tamu dengan network 10.0.2.0/24 hanya boleh mengakses web (TCP 80 dan TCP 443) dan DNS (UDP 53), kemudian semua lalu lintas lain dari subnet tamu diblokir. Subnet lain tidak dibatasi.",
+  "spec_ref": {
+    "default_action": "allow",
+    "rules": [
+      { "priority": 200, "action": "allow", "src_prefix": "10.0.2.0/24", "dst_prefix": "0.0.0.0/0", "protocol": "tcp", "dst_port": 80 },
+      { "priority": 200, "action": "allow", "src_prefix": "10.0.2.0/24", "dst_prefix": "0.0.0.0/0", "protocol": "tcp", "dst_port": 443 },
+      { "priority": 200, "action": "allow", "src_prefix": "10.0.2.0/24", "dst_prefix": "0.0.0.0/0", "protocol": "udp", "dst_port": 53 },
+      { "priority": 100, "action": "deny",  "src_prefix": "10.0.2.0/24", "dst_prefix": "0.0.0.0/0", "protocol": "any", "dst_port": null }
+    ]
+  },
+  "tests": [
+    { "src": "10.0.2.5",   "dst": "10.0.1.1", "proto": "tcp",  "dport": 80,   "expect": "forward" },
+    { "src": "10.0.2.5",   "dst": "10.0.4.1", "proto": "tcp",  "dport": 443,  "expect": "forward" },
+    { "src": "10.0.2.5",   "dst": "10.0.4.1", "proto": "udp",  "dport": 53,   "expect": "forward" },
+    { "src": "10.0.2.5",   "dst": "10.0.4.1", "proto": "tcp",  "dport": 53,   "expect": "drop" },
+    { "src": "10.0.2.5",   "dst": "10.0.1.1", "proto": "tcp",  "dport": 22,   "expect": "drop" },
+    { "src": "10.0.2.5",   "dst": "10.0.1.1", "proto": "udp",  "dport": 443,  "expect": "drop" },
+    { "src": "10.0.2.200", "dst": "10.0.3.1", "proto": "icmp", "dport": null, "expect": "drop" },
+    { "src": "10.0.3.5",   "dst": "10.0.1.1", "proto": "tcp",  "dport": 22,   "expect": "forward" }
+  ]
+}

@@ -1,0 +1,23 @@
+{
+  "id": "L02",
+  "level": "lanjut",
+  "intent": "Traffic DNS (port 53, baik TCP maupun UDP) hanya boleh menuju resolver internal 10.0.4.1; DNS ke tujuan lain diblokir. Host 10.0.1.66 terinfeksi malware sehingga tidak boleh memakai DNS sama sekali, termasuk ke resolver. Traffic selain DNS tidak dibatasi.",
+  "spec_ref": {
+    "default_action": "allow",
+    "rules": [
+      { "priority": 300, "action": "deny",  "src_prefix": "10.0.1.66/32", "dst_prefix": "0.0.0.0/0",   "protocol": "any", "dst_port": 53 },
+      { "priority": 200, "action": "allow", "src_prefix": "0.0.0.0/0",    "dst_prefix": "10.0.4.1/32", "protocol": "any", "dst_port": 53 },
+      { "priority": 100, "action": "deny",  "src_prefix": "0.0.0.0/0",    "dst_prefix": "0.0.0.0/0",   "protocol": "any", "dst_port": 53 }
+    ]
+  },
+  "tests": [
+    { "src": "10.0.2.5",  "dst": "10.0.4.1", "proto": "udp",  "dport": 53,   "expect": "forward" },
+    { "src": "10.0.2.5",  "dst": "10.0.4.1", "proto": "tcp",  "dport": 53,   "expect": "forward" },
+    { "src": "10.0.2.5",  "dst": "10.0.1.1", "proto": "udp",  "dport": 53,   "expect": "drop" },
+    { "src": "10.0.3.5",  "dst": "10.0.1.1", "proto": "tcp",  "dport": 53,   "expect": "drop" },
+    { "src": "10.0.1.66", "dst": "10.0.4.1", "proto": "udp",  "dport": 53,   "expect": "drop" },
+    { "src": "10.0.1.66", "dst": "10.0.4.1", "proto": "tcp",  "dport": 80,   "expect": "forward" },
+    { "src": "10.0.2.5",  "dst": "10.0.1.1", "proto": "udp",  "dport": 5353, "expect": "forward" },
+    { "src": "10.0.2.5",  "dst": "10.0.1.1", "proto": "icmp", "dport": null, "expect": "forward" }
+  ]
+}

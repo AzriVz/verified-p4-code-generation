@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# simple_switch_grpc from build/bmv2/ (see setup_bmv2.sh), run with the
+# libraries it was built against.
+ROOT="$(cd "$(dirname "$(readlink -f "$0")")/../.." && pwd)"
+R="$ROOT/build/bmv2"
+if [ ! -x "$R/usr/local/bin/simple_switch_grpc" ]; then
+  echo "BMv2 not extracted yet: run testbed/wsl/setup_bmv2.sh" >&2
+  exit 127
+fi
+exec "$R/lib64/ld-linux-x86-64.so.2" \
+  --library-path "$R/usr/local/lib:$R/lib:$R/lib/x86_64-linux-gnu" \
+  "$R/usr/local/bin/simple_switch_grpc" "$@"

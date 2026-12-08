@@ -1,1 +1,2 @@
 intent_id,level,config,run,compiled,verified,functional_pass,iterations,verify_time_s,tokens_in,tokens_out
+D01,dasar,K3,0,True,True,True,1,0.939905,1984,1320

@@ -112,3 +112,26 @@ def test_undefined_behaviour_is_repairable(tmp_path):
     res = verify(prog, forwarding_entries() + entries, SSH_BLOCK,
                  compile_p4(prog, tmp_path / "c"), tmp_path / "v")
     assert res.repairable and "undefined" in res.error
+
+
+# --- LLM client: Host header for Ollama behind tailscale serve -----------------
+
+def test_llm_host_header_is_sent_when_configured(monkeypatch):
+    import sys
+    from types import SimpleNamespace
+
+    from nl2dp import llm
+
+    created = {}
+
+    class FakeOpenAI:
+        def __init__(self, **kwargs):
+            created.update(kwargs)
+
+    monkeypatch.setitem(sys.modules, "openai", SimpleNamespace(OpenAI=FakeOpenAI))
+    monkeypatch.setattr(llm, "load_config", lambda: {"llm": {"provider": "ollama"}})
+    monkeypatch.setenv("LLM_BASE_URL", "https://pc.example.ts.net/v1")
+    monkeypatch.setenv("LLM_HOST_HEADER", "localhost:11434")
+    llm._new_client()
+    assert created["default_headers"] == {"Host": "localhost:11434"}
+    assert created["base_url"] == "https://pc.example.ts.net/v1"

@@ -1,0 +1,19 @@
+{
+  "id": "D01",
+  "level": "dasar",
+  "intent": "Blokir akses Telnet (TCP port 23) ke server 10.0.1.1 dari mana pun.",
+  "spec_ref": {
+    "default_action": "allow",
+    "rules": [
+      { "priority": 100, "action": "deny", "src_prefix": "0.0.0.0/0", "dst_prefix": "10.0.1.1/32", "protocol": "tcp", "dst_port": 23 }
+    ]
+  },
+  "tests": [
+    { "src": "10.0.2.5", "dst": "10.0.1.1", "proto": "tcp",  "dport": 23,   "expect": "drop" },
+    { "src": "10.0.4.9", "dst": "10.0.1.1", "proto": "tcp",  "dport": 23,   "expect": "drop" },
+    { "src": "10.0.2.5", "dst": "10.0.1.1", "proto": "tcp",  "dport": 22,   "expect": "forward" },
+    { "src": "10.0.2.5", "dst": "10.0.1.1", "proto": "udp",  "dport": 23,   "expect": "forward" },
+    { "src": "10.0.2.5", "dst": "10.0.3.1", "proto": "tcp",  "dport": 23,   "expect": "forward" },
+    { "src": "10.0.3.5", "dst": "10.0.1.1", "proto": "icmp", "dport": null, "expect": "forward" }
+  ]
+}

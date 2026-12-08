@@ -44,6 +44,13 @@ def _new_client():
             f"Unsupported LLM provider {provider!r}; use 'ollama' or 'openai'."
         )
 
+    # Ollama only accepts requests whose Host header is localhost when it
+    # listens on localhost; behind `tailscale serve` the Host is the .ts.net
+    # name and Ollama answers 403. LLM_HOST_HEADER=localhost:11434 fixes that.
+    host_header = os.getenv("LLM_HOST_HEADER") or cfg.get("host_header") or None
+    if host_header:
+        return OpenAI(api_key=api_key, base_url=base_url,
+                      default_headers={"Host": host_header})
     return OpenAI(api_key=api_key, base_url=base_url)
 
 
