@@ -17,7 +17,7 @@ from pathlib import Path
 from .compile_gate import CompileResult, compile_p4
 from .config import ROOT, load_config
 from .contracts import RESULTS_COLUMNS, load_intent, validate_entries, validate_spec
-from .deploy import deploy
+from .deploy import DeployError, deploy
 from .spec_agent import generate_spec
 from .synthesis_agent import Candidate, synthesize
 from .verify_gate import VerifyResult, verify
@@ -266,19 +266,29 @@ def run(
             break
         raise RuntimeError("Verification returned neither success, error, nor counterexample.")
 
+    # functional_pass stays empty only with --skip-deploy. A program that does
+    # not compile, or that the switch rejects, is a functional failure.
     functional_pass: bool | None = None
+    if not skip_deploy and not compiled:
+        functional_pass = False
+        trace["functional_tests"] = {"passed": False, "skipped": "did not compile"}
     if compiled and compile_result is not None and not skip_deploy:
         if compile_result.p4info is None or compile_result.bmv2_json is None:
             raise RuntimeError("Compile Gate passed without producing deployment artifacts.")
         all_entries = forwarding + candidate.entries
-        deploy(compile_result.p4info, compile_result.bmv2_json, all_entries)
-        from experiments.run_tests import run_tests
+        try:
+            deploy(compile_result.p4info, compile_result.bmv2_json, all_entries)
+        except DeployError as exc:
+            functional_pass = False
+            trace["functional_tests"] = {"passed": False, "deploy_error": str(exc)}
+        else:
+            from experiments.run_tests import run_tests
 
-        functional_pass, packet_results = run_tests(intent)
-        trace["functional_tests"] = {
-            "passed": functional_pass,
-            "packets": packet_results,
-        }
+            functional_pass, packet_results = run_tests(intent)
+            trace["functional_tests"] = {
+                "passed": functional_pass,
+                "packets": packet_results,
+            }
 
     row = {
         "intent_id": intent["id"],

@@ -1,7 +1,7 @@
 # Testbed (Member 3)
 
 One switch (`s1`, BMv2 `simple_switch_grpc`) and four hosts, in the
-`p4lang/tutorials` topology format:
+`p4lang/tutorials` topology format (`topology.json`):
 
 | Host | IP          | Switch port | Gateway (fake) |
 |------|-------------|-------------|----------------|
@@ -11,16 +11,70 @@ One switch (`s1`, BMv2 `simple_switch_grpc`) and four hosts, in the
 | h4   | 10.0.4.1/24 | 4           | 10.0.4.254     |
 
 Dataset tests should use a `dst` that is a real host IP (so the packet can be
-sniffed there). `src` can be any address in the sender's subnet; scapy spoofs it.
+sniffed there). `src` can be any address in the sender's subnet; scapy spoofs
+it. `src` and `dst` must be behind different hosts.
 
-## p4runtime_lib
+## How it works
 
-Not vendored yet. Copy it from p4lang/tutorials:
+| File | What |
+|---|---|
+| `network.py` | Builds the topology: each host is a network namespace `nl2dp-hN` with `eth0`, linked by a veth pair to switch port `s1-ethN`, then starts `simple_switch_grpc --no-p4`. This is the mechanism Mininet uses, without the Mininet Python package (which is awkward from a venv). |
+| `packet.py` | Runs inside a host namespace: sends test packets or sniffs for them. Each packet carries a unique token in its payload. |
+| `p4runtime_lib/` | Copied unmodified from p4lang/tutorials (see `VENDORED.md`). |
+| `../nl2dp/deploy.py` | P4Runtime client: pushes P4Info + BMv2 JSON and writes table entries. |
+| `../experiments/run_tests.py` | Sends an intent's `tests`, sniffs on the destination hosts, compares with `expect`. A packet not seen within `testbed.sniff_timeout_s` counts as dropped. |
+
+## Setup on the testbed machine (Ubuntu 22.04/24.04, native or VM)
+
+Not WSL2. Everything that touches the testbed needs root.
+
+1. Install BMv2 with gRPC so that `simple_switch_grpc --version` works, and
+   iproute2 (`ip`, installed by default). The easiest source is the p4lang
+   packages (`p4lang-bmv2`, `p4lang-p4c`) from the openSUSE Build Service
+   `home:p4lang` repo. p4c and P4Testgen can also come from Docker (see the
+   root README).
+2. Python setup as in the root README (`.venv` + `requirements.txt`).
+3. Run the Member 3 tests, including the end-to-end test on the real switch.
+   It needs p4c (native or Docker):
 
 ```bash
-git clone --depth 1 https://github.com/p4lang/tutorials /tmp/p4-tutorials
-cp -r /tmp/p4-tutorials/utils/p4runtime_lib testbed/p4runtime_lib
+sudo .venv/bin/python -m pytest -q tests/test_member3.py
 ```
 
-Run the testbed on a native/VM Ubuntu 22.04 machine, not WSL2 (Mininet needs
-kernel features WSL2 often lacks).
+`test_end_to_end_*` must say `passed`, not `skipped`. They bring the testbed
+up, deploy `templates/base_acl.p4` with reference entries for every dataset
+intent, and check that every test packet behaves as expected.
+
+## Running
+
+The experiment runner starts and stops the testbed itself:
+
+```bash
+sudo .venv/bin/python -m experiments.run_all
+```
+
+To try a program by hand, start the testbed in one terminal:
+
+```bash
+sudo .venv/bin/python -m testbed.network up
+```
+
+Then, in another terminal, run one intent through the whole pipeline against it:
+
+```bash
+sudo .venv/bin/python -m experiments.run_all --external-testbed --runs 1 --modes K3 dataset/intents/D05.json
+```
+
+Or replay an intent's test packets against whatever program is on the switch:
+
+```bash
+sudo .venv/bin/python -m experiments.run_tests dataset/intents/D05.json
+```
+
+After a crash, remove leftover namespaces and the switch process:
+
+```bash
+sudo .venv/bin/python -m testbed.network down
+```
+
+Switch logs go to `experiments/logs/testbed/` (`s1.log`, `s1.stdout.log`).

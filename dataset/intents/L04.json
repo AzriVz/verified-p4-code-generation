@@ -1,0 +1,23 @@
+{
+  "id": "L04",
+  "level": "lanjut",
+  "intent": "Blokir semua lalu lintas dari subnet 10.0.2.0/24 ke server 10.0.1.1, kecuali bagian bawah subnet itu (10.0.2.0/25) boleh mengakses HTTPS (TCP 443) ke server tersebut. Host 10.0.2.100 sedang dikarantina: semua lalu lintasnya ke mana pun diblokir, termasuk HTTPS.",
+  "spec_ref": {
+    "default_action": "allow",
+    "rules": [
+      { "priority": 300, "action": "deny",  "src_prefix": "10.0.2.100/32", "dst_prefix": "0.0.0.0/0",   "protocol": "any", "dst_port": null },
+      { "priority": 200, "action": "allow", "src_prefix": "10.0.2.0/25",   "dst_prefix": "10.0.1.1/32", "protocol": "tcp", "dst_port": 443 },
+      { "priority": 100, "action": "deny",  "src_prefix": "10.0.2.0/24",   "dst_prefix": "10.0.1.1/32", "protocol": "any", "dst_port": null }
+    ]
+  },
+  "tests": [
+    { "src": "10.0.2.10",  "dst": "10.0.1.1", "proto": "tcp",  "dport": 443,  "expect": "forward" },
+    { "src": "10.0.2.127", "dst": "10.0.1.1", "proto": "tcp",  "dport": 443,  "expect": "forward" },
+    { "src": "10.0.2.128", "dst": "10.0.1.1", "proto": "tcp",  "dport": 443,  "expect": "drop" },
+    { "src": "10.0.2.10",  "dst": "10.0.1.1", "proto": "tcp",  "dport": 80,   "expect": "drop" },
+    { "src": "10.0.2.10",  "dst": "10.0.1.1", "proto": "udp",  "dport": 443,  "expect": "drop" },
+    { "src": "10.0.2.100", "dst": "10.0.1.1", "proto": "tcp",  "dport": 443,  "expect": "drop" },
+    { "src": "10.0.2.100", "dst": "10.0.3.1", "proto": "icmp", "dport": null, "expect": "drop" },
+    { "src": "10.0.2.10",  "dst": "10.0.3.1", "proto": "tcp",  "dport": 80,   "expect": "forward" }
+  ]
+}

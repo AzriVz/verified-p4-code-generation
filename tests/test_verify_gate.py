@@ -93,6 +93,22 @@ def test_bad_entries_are_rejected(entry, msg):
         inject_entries(TEMPLATE, P4INFO, [entry])
 
 
+def test_tables_without_entries_get_empty_const_entries():
+    default_only = {"table": "MyIngress.acl", "default_action": True,
+                    "action_name": "MyIngress.allow"}
+    out = inject_entries(TEMPLATE, P4INFO, forwarding_entries() + [default_only])
+    acl_body = out[out.index("table acl {"):]
+    acl_body = acl_body[:acl_body.index("apply")]
+    assert "const entries = { }" in acl_body
+    # A table that gets nothing at all is fixed as well.
+    out = inject_entries(TEMPLATE, P4INFO, [])
+    assert out.count("const entries = { }") == 2
+    # Tables that already declare entries but receive none are left alone.
+    prog = TEMPLATE.replace("size = 256;", "size = 256;\n        const entries = { }")
+    out = inject_entries(prog, P4INFO, forwarding_entries())
+    assert out.count("const entries = { }") == 1
+
+
 def test_existing_const_entries_rejected():
     prog = TEMPLATE.replace("size = 256;", "size = 256;\n        const entries = { }")
     with pytest.raises(VerifyInputError, match="already declares entries"):
@@ -188,6 +204,33 @@ def test_swapped_priorities_give_counterexample(tmp_path, template_p4info):
     assert ipaddress.IPv4Address(cex["packet"]["src"]) in ipaddress.IPv4Network("10.0.5.0/24")
     assert (cex["expected"], cex["observed"]) == ("forward", "drop")
     assert cex["violated_property"].startswith("P-ALLOW-2")
+
+
+@tools
+def test_default_action_only_acl_is_not_given_invented_entries(tmp_path, template_p4info):
+    # Regression: an ACL with only a default action used to stay programmable in
+    # the verification copy, so P4Testgen invented a drop entry and reported a
+    # packet as dropped that the switch would forward.
+    allow_all = [{"table": "MyIngress.acl", "default_action": True,
+                  "action_name": "MyIngress.allow"}]
+    spec = {"default_action": "allow", "rules": []}
+    res = run_verify(tmp_path / "ok", spec, allow_all, p4info=template_p4info)
+    assert res.ok, res.error or res.counterexample
+
+    # Against a spec it does violate, the counterexample must be a real one.
+    spec = load_intent(ROOT / "dataset" / "intents" / "M05.json")["spec_ref"]
+    cex = run_verify(tmp_path / "bad", spec, allow_all, p4info=template_p4info).counterexample
+    assert (cex["expected"], cex["observed"]) == ("drop", "forward")
+    assert cex["packet"]["proto"] == "udp"
+    assert ipaddress.IPv4Address(cex["packet"]["src"]) in ipaddress.IPv4Network("10.0.3.0/24")
+
+
+@tools
+def test_table_without_any_entries_runs_its_default_action(tmp_path, template_p4info):
+    # No ACL entries at all: the program's own default_action (allow) applies.
+    res = run_verify(tmp_path, {"default_action": "allow", "rules": []}, [],
+                     p4info=template_p4info)
+    assert res.ok, res.error or res.counterexample
 
 
 @tools

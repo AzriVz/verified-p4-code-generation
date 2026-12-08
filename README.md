@@ -78,15 +78,35 @@ To use OpenAI instead, set `llm.provider: openai` in `config.yaml` and provide
 
 ## Run
 
-Once the Member 3 deploy and functional-test components are implemented:
+One intent, one mode, without the testbed (generation, compile, verification):
 
 ```bash
-python -m nl2dp.orchestrator --mode K3 dataset/intents/D01.json
+python -m nl2dp.orchestrator --mode K3 --skip-deploy dataset/intents/D05.json
 ```
 
-Use `--skip-deploy` to run generation, compilation, and verification without
-the BMv2 testbed.
+The full experiment (every intent x K1/K2/K3 x `experiment.runs_per_intent`)
+on the testbed machine. It starts BMv2 and the hosts itself, appends one row
+per run to `experiments/results.csv`, and keeps logs in `experiments/logs/`.
+See `testbed/README.md` for setup:
 
+```bash
+sudo .venv/bin/python -m experiments.run_all
+```
+
+Continue after a crash or Ctrl+C (runs already in `results.csv` are skipped):
+
+```bash
+sudo .venv/bin/python -m experiments.run_all --resume
+```
+
+## Analyse
+
+Tables (`summary.md`) and figures for the report go to `experiments/figures/`.
+`experiments/analyze.ipynb` shows the same output interactively:
+
+```bash
+python -m experiments.analyze
+```
 
 ## Spec Agent accuracy
 
