@@ -64,7 +64,7 @@ def synthesize(spec: dict, previous: Candidate | None = None,
         prompt,
     )
     try:
-        program, entries = _parse_candidate(response.text)
+        program, entries = _parse_candidate(response.text, spec)
     except (ValueError, json.JSONDecodeError, ContractError) as exc:
         _write_attempt(
             Path(log_dir) if log_dir is not None else None,
@@ -87,7 +87,7 @@ def synthesize(spec: dict, previous: Candidate | None = None,
     return Candidate(program, entries, response.tokens_in, response.tokens_out)
 
 
-def _parse_candidate(text: str) -> tuple[str, list[dict]]:
+def _parse_candidate(text: str, spec: dict | None = None) -> tuple[str, list[dict]]:
     p4_blocks = re.findall(r"<p4>\s*(.*?)\s*</p4>", text, flags=re.DOTALL | re.IGNORECASE)
     entries_blocks = re.findall(
         r"<entries>\s*(.*?)\s*</entries>", text, flags=re.DOTALL | re.IGNORECASE
@@ -102,8 +102,44 @@ def _parse_candidate(text: str) -> tuple[str, list[dict]]:
     entries = json.loads(entries_text)
     if not isinstance(entries, list):
         raise ValueError("<entries> must contain a JSON list")
+    entries = _normalize_numeric_strings(entries)
+    if spec is not None:
+        _remove_unconstrained_matches(entries, spec)
     validate_entries(entries)
     return program.strip() + "\n", entries
+
+
+def _normalize_numeric_strings(value):
+    """Convert decimal strings in entry values to integers for the JSON contract."""
+    if isinstance(value, str) and re.fullmatch(r"\d+", value):
+        return int(value)
+    if isinstance(value, list):
+        return [_normalize_numeric_strings(item) for item in value]
+    if isinstance(value, dict):
+        return {key: _normalize_numeric_strings(item) for key, item in value.items()}
+    return value
+
+
+def _remove_unconstrained_matches(entries: list[dict], spec: dict) -> None:
+    """Remove model-added keys for dimensions the corresponding rule leaves open."""
+    for rule in spec.get("rules", []):
+        action = "MyIngress.drop" if rule["action"] == "deny" else "MyIngress.allow"
+        priority = rule["priority"] + 1
+        matching = [
+            entry for entry in entries
+            if entry.get("table") == "MyIngress.acl"
+            and entry.get("priority") == priority
+            and entry.get("action_name") == action
+            and not entry.get("default_action", False)
+        ]
+        for entry in matching:
+            match = entry.get("match")
+            if not isinstance(match, dict):
+                continue
+            if rule["protocol"] == "any":
+                match.pop("hdr.ipv4.protocol", None)
+            if rule["dst_port"] is None:
+                match.pop("meta.l4_dport", None)
 
 
 def _strip_fence(text: str, languages: tuple[str, ...]) -> str:

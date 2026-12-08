@@ -27,6 +27,12 @@ Requirements:
   Use full P4Info names. For ternary matches encode [value, mask]. Encode IPv4
   prefixes with the correct network address and netmask. Use protocol values 6
   for TCP and 17 for UDP. A port match uses meta.l4_dport with mask 65535.
+- Match only fields constrained by each spec rule. For protocol "any", omit
+  hdr.ipv4.protocol from that rule's match entirely. For dst_port null, omit
+  meta.l4_dport entirely. Omitted match keys are wildcards; do not encode a
+  wildcard as [0, 255] or [0, 65535].
+- All decimal values in JSON must be JSON numbers, not quoted strings. For
+  example use [0, 255] and [0, 65535], never ["0", "255"] or ["0", "65535"].
 - Do not put entries or const entries into the P4 table declarations.
 - Keep header names hdr.ipv4.{srcAddr,dstAddr,protocol}, hdr.tcp.dstPort, and
   hdr.udp.dstPort. Parse Ethernet -> IPv4 (no options) -> TCP or UDP.
