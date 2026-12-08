@@ -30,7 +30,8 @@ Previous table entries:
 {entries}
 </previous_entries>
 
-Feedback to fix (compiler diagnostic or verification counterexample):
+Feedback to fix (compiler diagnostic, verification counterexample, or a
+verification error explaining why the candidate could not be checked):
 <feedback>
 {feedback}
 </feedback>

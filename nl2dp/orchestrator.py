@@ -228,6 +228,7 @@ def run(
             "time_s": verify_result.time_s,
             "n_tests": verify_result.n_tests,
             "error": verify_result.error,
+            "repairable": verify_result.repairable,
             "counterexample": verify_result.counterexample,
         }
 
@@ -247,6 +248,14 @@ def run(
             break
         if verify_result.error:
             verified = False
+            if verify_result.repairable and iteration < max_iter:
+                # The program or entries can't be verified as written (e.g. undefined
+                # behaviour, early exit, wrong header names): ask the model to fix it.
+                previous = candidate
+                feedback = f"Verification could not certify this candidate: {verify_result.error}"
+                iteration_record["feedback_for_next_attempt"] = feedback
+                _write_json(log_dir / "run.json", trace)
+                continue
             iteration_record["verification_blocked"] = True
             print(
                 f"Verification could not complete for {intent['id']} "

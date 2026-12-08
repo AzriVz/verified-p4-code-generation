@@ -220,7 +220,8 @@ def test_naming_mismatch_reported_as_error(tmp_path):
     entries = [{**e, "match": {"hdr.ip.dstAddr": e["match"]["hdr.ipv4.dstAddr"]}}
                for e in forwarding_entries()]
     res = verify(prog, entries, SSH_BLOCK, p4info, tmp_path / "verify")
-    assert not res.ok and res.counterexample is None and "p4testgen failed" in res.error
+    assert not res.ok and res.counterexample is None and res.repairable
+    assert "hdr.ipv4.srcAddr" in res.error
 
 
 DATASET = sorted((ROOT / "dataset" / "intents").glob("*.json")) + [

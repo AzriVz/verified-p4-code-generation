@@ -80,6 +80,14 @@ class VerifyResult:
     time_s: float
     error: str = ""               # set when verification could not run; ok is then False
     n_tests: int = 0              # paths P4Testgen explored
+    # Only meaningful with `error`: True when the error is about the candidate
+    # (program or entries) and is written so the LLM can fix it, so the
+    # orchestrator should send it back as repair feedback. False for problems
+    # the LLM can't fix (tool timeout or crash, bad spec, missing P4Info).
+    repairable: bool = False
+
+
+_TOOL_BUG_MARKERS = ("P4Testgen Bug", "Internal error", "Please submit a bug report")
 
 
 # --- P4Info ------------------------------------------------------------------
@@ -504,11 +512,15 @@ def verify(program: str, entries: list[dict], spec: dict, p4info: str | Path,
     """
     t0 = time.monotonic()
 
-    def fail(msg: str, n: int = 0) -> VerifyResult:
-        return VerifyResult(False, None, time.monotonic() - t0, error=msg, n_tests=n)
+    def fail(msg: str, n: int = 0, repairable: bool = True) -> VerifyResult:
+        return VerifyResult(False, None, time.monotonic() - t0, error=msg, n_tests=n,
+                            repairable=repairable)
 
     try:
         info = load_p4info(p4info)
+    except (VerifyInputError, OSError, ValueError) as e:
+        return fail(f"could not read P4Info: {e}", repairable=False)
+    try:
         src = instrument(inject_entries(program, info, entries), spec,
                          default_hosts() if hosts is None else hosts)
     except VerifyInputError as e:
@@ -524,18 +536,28 @@ def verify(program: str, entries: list[dict], spec: dict, p4info: str | Path,
                                "--out-dir", "testgen", "verify.p4"],
                  workdir, timeout_s)
     if r.timed_out:
-        return fail(f"p4testgen timed out after {timeout_s}s")
+        return fail(f"p4testgen timed out after {timeout_s}s", repairable=False)
     if r.returncode != 0:
         log = "\n".join(l for l in (r.stderr + r.stdout).splitlines()
                         if l.strip() and not l.startswith("====="))
-        return fail(f"p4testgen failed on the verification copy (verify.p4):\n{log[-2000:]}")
+        if any(m in log for m in _TOOL_BUG_MARKERS):
+            return fail(f"p4testgen crashed on the verification copy (verify.p4):\n"
+                        f"{log[-2000:]}", repairable=False)
+        return fail("The verifier could not compile its instrumented copy of the program. "
+                    "It adds checks at the end of the ingress and egress apply blocks that "
+                    "read hdr.ipv4.srcAddr, hdr.ipv4.dstAddr, hdr.ipv4.protocol, "
+                    "hdr.tcp.dstPort and hdr.udp.dstPort (hdr = the control's first "
+                    "parameter), so these headers and fields must exist with these names. "
+                    f"Compiler output:\n{log[-1500:]}")
 
     tests = read_tests(workdir / "testgen")
     if not tests:
-        return fail("p4testgen produced no tests")
+        return fail("p4testgen produced no tests", repairable=False)
     if not any(t.assert_reached for t in tests):
-        return fail("the verification assertion was never reached; does ingress apply "
-                    "the ACL to IPv4 packets addressed to the testbed hosts?", len(tests))
+        return fail("No IPv4 packet addressed to a testbed host ever reached the end of the "
+                    "ingress apply block, so nothing could be checked. Apply the forwarding "
+                    "and ACL tables to IPv4 packets and do not stop processing early.",
+                    len(tests))
 
     props = generate_properties(spec)
     for t in tests:
@@ -543,12 +565,13 @@ def verify(program: str, entries: list[dict], spec: dict, p4info: str | Path,
             continue
         pkt = decode_packet(t.packet_hex or "")
         if pkt is None:
-            return fail(f"{t.path.name}: violation found but its packet could not be "
-                        f"decoded (does the parser follow Ethernet/IPv4/TCP|UDP?)", len(tests))
+            return fail("A packet violates the spec, but it could not be decoded as "
+                        "Ethernet (14 bytes) -> IPv4 (20 bytes, no options) -> TCP/UDP. "
+                        "The parser must extract the headers in that layout.", len(tests))
         try:
             expected = expected_outcome(spec, pkt)
         except AmbiguousSpecError as e:
-            return fail(f"spec is ambiguous: {e}", len(tests))
+            return fail(f"spec is ambiguous: {e}", len(tests), repairable=False)
         observed = FLIP[expected]
         prop = first_violation(props, pkt, observed)
         cex = {
