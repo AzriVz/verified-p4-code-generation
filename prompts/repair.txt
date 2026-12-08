@@ -1,4 +1,36 @@
-# TODO (Member 2): repair prompt.
-# Receives the previous program + entries and EITHER a compiler error OR a
-# counterexample (nl2dp/schemas/counterexample.schema.json).
-# Placeholders: {spec}, {program}, {entries}, {feedback}
+Repair the previous P4 candidate using the feedback below.
+
+Return exactly one <p4>...</p4> block containing the complete corrected P4-16
+program and one <entries>...</entries> block containing the complete corrected
+JSON entries array. Do not add prose outside the blocks.
+
+The program must target v1model and keep these names and requirements:
+- Use hdr.ipv4.{srcAddr,dstAddr,protocol}, hdr.tcp.dstPort, and hdr.udp.dstPort.
+- Parse Ethernet -> IPv4 (no options) -> TCP or UDP.
+- Copy each parsed TCP/UDP destination port into metadata (default it to zero);
+  never use a field of an invalid TCP/UDP header as a table key.
+- Use MyIngress.acl, MyIngress.drop, MyIngress.allow, MyIngress.ipv4_lpm,
+  and MyIngress.ipv4_forward.
+- Drop with mark_to_drop(). Do not use exit or return in ingress or egress.
+- Do not declare entries or const entries in P4 tables; return all entries in
+  the JSON array. Use the spec's priority + 1 for P4Runtime priority.
+- Preserve the reference program's forwarding behavior and implement the
+  default ACL action as well as every rule in the spec.
+
+The corrected candidate must implement this spec, including rule priorities:
+{spec}
+
+Previous P4 program:
+<previous_program>
+{program}
+</previous_program>
+
+Previous table entries:
+<previous_entries>
+{entries}
+</previous_entries>
+
+Feedback to fix (compiler diagnostic or verification counterexample):
+<feedback>
+{feedback}
+</feedback>
