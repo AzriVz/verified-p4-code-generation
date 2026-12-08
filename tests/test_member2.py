@@ -166,6 +166,88 @@ def test_synthesis_agent_parses_tagged_program_and_validates_entries(monkeypatch
     assert (tmp_path / "synthesis.json").is_file()
 
 
+def test_synthesis_agent_normalizes_numeric_strings_and_any_wildcards(monkeypatch):
+    any_rule_spec = {
+        "default_action": "allow",
+        "rules": [
+            {
+                "priority": 100,
+                "action": "deny",
+                "src_prefix": "10.0.4.7/32",
+                "dst_prefix": "0.0.0.0/0",
+                "protocol": "any",
+                "dst_port": None,
+            }
+        ],
+    }
+    malformed_entries = [
+        {
+            "table": "MyIngress.acl",
+            "match": {
+                "hdr.ipv4.srcAddr": ["10.0.4.7", "255.255.255.255"],
+                "hdr.ipv4.protocol": ["0", "255"],
+                "meta.l4_dport": ["0", "65535"],
+            },
+            "priority": 101,
+            "action_name": "MyIngress.drop",
+        },
+        {"table": "MyIngress.acl", "default_action": True,
+         "action_name": "MyIngress.allow"},
+    ]
+    response = (
+        "<p4>program</p4>\n"
+        f"<entries>{json.dumps(malformed_entries)}</entries>"
+    )
+    monkeypatch.setattr(
+        synthesis_agent,
+        "complete",
+        lambda *_args: llm.LLMResponse(response, 4, 2),
+    )
+
+    candidate = synthesis_agent.synthesize(any_rule_spec)
+
+    assert candidate.entries[0]["match"] == {
+        "hdr.ipv4.srcAddr": ["10.0.4.7", "255.255.255.255"]
+    }
+
+
+def test_synthesis_agent_converts_numeric_strings_for_concrete_protocol_rule():
+    entries = [
+        {
+            "table": "MyIngress.acl",
+            "match": {
+                "hdr.ipv4.protocol": ["6", "255"],
+                "meta.l4_dport": ["22", "65535"],
+            },
+            "priority": 101,
+            "action_name": "MyIngress.drop",
+        }
+    ]
+    spec = {
+        "default_action": "allow",
+        "rules": [
+            {
+                "priority": 100,
+                "action": "deny",
+                "src_prefix": "10.0.2.0/24",
+                "dst_prefix": "0.0.0.0/0",
+                "protocol": "tcp",
+                "dst_port": 22,
+            }
+        ],
+    }
+
+    _, normalized = synthesis_agent._parse_candidate(
+        "<p4>program</p4><entries>"
+        + json.dumps(entries)
+        + "</entries>",
+        spec,
+    )
+
+    assert normalized[0]["match"]["hdr.ipv4.protocol"] == [6, 255]
+    assert normalized[0]["match"]["meta.l4_dport"] == [22, 65535]
+
+
 def test_synthesis_agent_rejects_unstructured_output(monkeypatch):
     monkeypatch.setattr(
         synthesis_agent, "complete", lambda *_args: llm.LLMResponse("just code", 1, 1)
