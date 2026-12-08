@@ -107,3 +107,16 @@ Tables (`summary.md`) and figures for the report go to `experiments/figures/`.
 ```bash
 python -m experiments.analyze
 ```
+
+## Spec Agent accuracy
+
+K1/K2/K3 use the dataset `spec_ref`, so Spec Agent mistakes are measured
+separately. Z3 checks whether each generated spec decides every packet like
+`spec_ref` (rule order and priority numbers don't matter):
+
+```bash
+python -m experiments.spec_accuracy --runs 3
+```
+
+Rows go to `experiments/spec_accuracy.csv`, with a differing packet when a
+spec is wrong.
