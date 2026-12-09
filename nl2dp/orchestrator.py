@@ -266,13 +266,19 @@ def run(
             break
         raise RuntimeError("Verification returned neither success, error, nor counterexample.")
 
-    # functional_pass stays empty only with --skip-deploy. A program that does
-    # not compile, or that the switch rejects, is a functional failure.
+    # K3 candidates must pass formal verification before deployment. An
+    # unverified candidate is not a functional-test failure; functional tests
+    # are skipped because deploying it is unsafe.
     functional_pass: bool | None = None
     if not skip_deploy and not compiled:
         functional_pass = False
         trace["functional_tests"] = {"passed": False, "skipped": "did not compile"}
-    if compiled and compile_result is not None and not skip_deploy:
+    elif not skip_deploy and mode == "K3" and verified is not True:
+        trace["functional_tests"] = {
+            "passed": None,
+            "skipped": "K3 verification did not pass",
+        }
+    elif compiled and compile_result is not None and not skip_deploy:
         if compile_result.p4info is None or compile_result.bmv2_json is None:
             raise RuntimeError("Compile Gate passed without producing deployment artifacts.")
         all_entries = forwarding + candidate.entries
